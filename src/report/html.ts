@@ -129,7 +129,7 @@ function renderMatrixCell(
     const label = `${fmtScore(agg.meanOverall)}, n=${agg.n}${agg.worstGate === 'fail' ? ', fail' : ''}`;
     return `<td><button type="button" class="mx-cell tone-${tone}" title="${esc(title)}" aria-label="${esc(label)}" onclick="toggleDrill('${id}')">
       <span class="mx-score">${fmtScore(agg.meanOverall)}</span>
-      <span class="mx-n">n=${agg.n}</span>
+      <span class="mx-n">n=${esc(agg.n)}</span>
     </button></td>`;
   }
   if (recs && recs.length > 0) {
@@ -145,6 +145,18 @@ function renderMatrixCell(
   </span></td>`;
 }
 
+/**
+ * Artifact paths come from results.json, which is not validated on load. Link
+ * only paths relative to the run dir: no scheme (`javascript:`, `C:`), no
+ * leading slash or backslash. Browsers ignore control characters and leading
+ * spaces when they read a scheme, so those are dropped before the check.
+ */
+function isRelativePath(path: unknown): path is string {
+  if (typeof path !== 'string') return false;
+  const bare = path.replace(/[\u0000-\u0020]/g, '');
+  return bare !== '' && !/^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(bare);
+}
+
 function renderRepCard(rec: CellRecord): string {
   const scoreBit = rec.result
     ? `${gateChip(rec.result.gate)} <span class="mono">${fmtScore(rec.result.overall)}</span>`
@@ -155,9 +167,9 @@ function renderRepCard(rec: CellRecord): string {
   const metaBit = rec.agentMeta
     ? `<span class="mono" style="color:var(--muted);font-weight:400">&middot; ${fmtMs(rec.agentMeta.durationMs)} &middot; ${fmtUsd(recordCostUsd(rec))}${
         tokenPair ? ` &middot; ${tokenPair}` : ''
-      }${rec.agentMeta.numTurns != null ? ` &middot; ${rec.agentMeta.numTurns} turns` : ''}</span>`
+      }${rec.agentMeta.numTurns != null ? ` &middot; ${esc(rec.agentMeta.numTurns)} turns` : ''}</span>`
     : '';
-  const head = `<div class="rep-head">rep ${rec.rep} ${statusChip(rec.status)} ${scoreBit} ${metaBit}</div>`;
+  const head = `<div class="rep-head">rep ${esc(rec.rep)} ${statusChip(rec.status)} ${scoreBit} ${metaBit}</div>`;
 
   const skipNote =
     rec.status !== 'ok' && rec.skipReason ? `<div class="na">reason: ${esc(rec.skipReason)}</div>` : '';
@@ -194,9 +206,9 @@ function renderRepCard(rec: CellRecord): string {
   }
 
   const links: string[] = [];
-  if (rec.artifacts?.dir) links.push(`<a href="${esc(rec.artifacts.dir)}">artifacts/</a>`);
-  if (rec.artifacts?.diffPatch) links.push(`<a href="${esc(rec.artifacts.diffPatch)}">diff.patch</a>`);
-  if (rec.artifacts?.transcript) links.push(`<a href="${esc(rec.artifacts.transcript)}">transcript.jsonl</a>`);
+  if (isRelativePath(rec.artifacts?.dir)) links.push(`<a href="${esc(rec.artifacts.dir)}">artifacts/</a>`);
+  if (isRelativePath(rec.artifacts?.diffPatch)) links.push(`<a href="${esc(rec.artifacts.diffPatch)}">diff.patch</a>`);
+  if (isRelativePath(rec.artifacts?.transcript)) links.push(`<a href="${esc(rec.artifacts.transcript)}">transcript.jsonl</a>`);
   const linksHtml = links.length ? `<div class="links">${links.join('')}</div>` : '';
 
   return `<div class="rep-card">
