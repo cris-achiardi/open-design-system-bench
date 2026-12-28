@@ -1,13 +1,10 @@
 // Dimension: a11yStatic (weight .10)
 //
-// IMPLEMENTATION DECISION: this package has eslint + eslint-plugin-jsx-a11y
-// installed, but eslint's own parser (espree) cannot parse TypeScript/TSX,
-// and no TS-capable ESLint parser (@typescript-eslint/parser or similar) is
-// present in node_modules or package.json. Adding one was explicitly left as
-// a "your call" in the spec, but the task's binding constraint is "deps
-// installed: ...; do NOT npm install" — so we do not add a dependency here.
-// Instead this grader implements a curated, dependency-free subset of
-// eslint-plugin-jsx-a11y's checks directly over a @babel/parser +
+// IMPLEMENTATION DECISION: eslint's own parser (espree) cannot parse
+// TypeScript/TSX, so using eslint-plugin-jsx-a11y would mean adding eslint,
+// the plugin and a TS-capable parser as dependencies. Instead this grader
+// implements a curated, dependency-free subset of the plugin's checks
+// directly over a @babel/parser +
 // @babel/traverse pass (same toolchain as src/grade/ast.ts, but with its own
 // traversal since it needs attribute *values*, not just attribute names,
 // which the shared FileAnalysis shape deliberately omits for the other
