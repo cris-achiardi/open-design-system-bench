@@ -16,6 +16,7 @@ import type {
   Gate,
   SystemId,
   RunManifest,
+  RunResults,
 } from '../types.ts';
 import { cellKey } from '../types.ts';
 import { buildRunResults, GATE_RANK } from './aggregate.ts';
@@ -405,6 +406,99 @@ test('renderReportHtml: reports no dollar figure when a record cannot be priced'
   // than inventing a rate. Token counts are still reported.
   assert.match(html, /n\/a/);
   assert.ok(!html.includes('Adapters'));
+});
+
+// results.json is parsed without runtime validation, so any field typed as a
+// number can arrive as a string.
+const MARKUP = '<img src=x onerror=alert(1)>';
+
+function hostileResults(): RunResults {
+  const records = [
+    makeRecord({
+      system: 'systemB',
+      context: 'bare',
+      model: 'sonnet',
+      taskId: 'task-a',
+      rep: 1,
+      status: 'ok',
+      overall: 80,
+      gate: 'pass',
+      inputTokens: 8100,
+      outputTokens: 1200,
+    }),
+  ];
+  return cloneResults(buildRunResults(makeManifest('run-hostile', 'Hostile', records), records));
+}
+
+test('renderReportHtml: markup in aggregates[].n, records[].rep and agentMeta.numTurns is escaped', () => {
+  const setters: Record<string, (r: RunResults) => void> = {
+    n: (r) => Object.assign(r.aggregates[0]!, { n: MARKUP }),
+    rep: (r) => Object.assign(r.records[0]!, { rep: MARKUP }),
+    numTurns: (r) => Object.assign(r.records[0]!.agentMeta!, { numTurns: MARKUP }),
+  };
+  for (const [field, set] of Object.entries(setters)) {
+    const results = hostileResults();
+    set(results);
+    const html = renderReportHtml(results);
+    assert.ok(!html.includes('<img'), `${field} reached the page as live markup`);
+    assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'), `${field} should still be shown, escaped`);
+  }
+});
+
+test('renderReportHtml: no number in results.json can carry live markup', () => {
+  const paths: string[][] = [];
+  const walk = (value: unknown, path: string[]): void => {
+    if (typeof value === 'number') paths.push(path);
+    else if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) walk(v, [...path, k]);
+    }
+  };
+  walk(hostileResults(), []);
+  assert.ok(paths.length >= 15, `expected a broad sweep, got ${paths.length} numeric fields`);
+
+  const live: string[] = [];
+  for (const path of paths) {
+    const results = hostileResults();
+    const parent = path.slice(0, -1).reduce<any>((o, k) => o[k], results);
+    parent[path.at(-1)!] = MARKUP;
+    let html: string;
+    try {
+      html = renderReportHtml(results);
+    } catch (err) {
+      // Scores go through toFixed, which rejects a string: no page, no markup.
+      assert.ok(err instanceof TypeError, `${path.join('.')}: ${err}`);
+      continue;
+    }
+    if (html.includes('<img')) live.push(path.join('.'));
+  }
+  assert.deepEqual(live, []);
+});
+
+test('renderReportHtml: only relative artifact paths become links', () => {
+  const hrefs = (path: unknown): string[] => {
+    const results = hostileResults();
+    Object.assign(results.records[0]!, { artifacts: { dir: path, diffPatch: path, transcript: path } });
+    return [...renderReportHtml(results).matchAll(/<a href="([^"]*)"/g)].map((m) => m[1]!);
+  };
+  for (const path of [
+    'javascript:alert(1)',
+    'JavaScript:alert(1)',
+    ' \u0001javascript:alert(1)',
+    'java\n\tscript:alert(1)',
+    'data:text/html,x',
+    'https://example.com/',
+    '//example.com/',
+    '\\\\example.com\\share',
+    '/etc/passwd',
+    'C:\\runs\\x',
+    ['javascript:alert(1)'],
+  ]) {
+    assert.deepEqual(hrefs(path), [], `${JSON.stringify(path)} should not be linked`);
+  }
+  // Positive controls: the shapes the runner writes, on POSIX and Windows.
+  for (const path of ['cells/a_bare_m/task-a/rep1', 'cells\\a_bare_m\\task-a\\rep1\\diff.patch', 'cells/a:b/rep1']) {
+    assert.deepEqual(hrefs(path), [path, path, path]);
+  }
 });
 
 test('renderReportHtml: fully self-contained, no external requests', () => {
